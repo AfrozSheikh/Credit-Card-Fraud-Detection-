@@ -1,0 +1,515 @@
+
+╔══════════════════════════════════════════════════════════════════════════════════╗
+║          CREDIT CARD FRAUD DETECTION SYSTEM — COMPLETE EXPLANATION             ║
+╚══════════════════════════════════════════════════════════════════════════════════╝
+
+Written for: Understanding how the system works, what ML is used, what PCA components
+             are, and what happens when you enter values in the form.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 1. SYSTEM ARCHITECTURE OVERVIEW
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+The project has 3 main modules:
+
+  ┌─────────────┐     ┌─────────────────┐     ┌─────────────────────────┐
+  │  Frontend   │────▶│  Node.js Backend│────▶│(ML Service)NVIDIA NIM AI (reason)  │
+  │  (React)    │     │  (Express)      │     │  (LLaMA 3.1 8B model)   │
+  └─────────────┘     └────────┬────────┘     └─────────────────────────┘
+                               │
+                               ▼
+                      ┌─────────────────┐      ┌──────────────────┐
+                      │   MongoDB DB    │      │  Email Service   │
+                      │  (Predictions)  │      │  (Nodemailer)    │
+                      └─────────────────┘      └──────────────────┘
+
+
+  + ml-service/ (Flask + Python) — a separate module that EXISTS in the project
+    folder and is the  prediction engine. See Section 4 for full details.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 2. THE DATASET — WHERE DOES THE DATA COME FROM?
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+The system is built around the famous "Credit Card Fraud Detection" dataset from:
+  → Kaggle / ULB (Université Libre de Bruxelles)
+  → https://www.kaggle.com/mlg-ulb/creditcardfraud
+
+  Key facts about the dataset:
+  - Contains 284,807 real credit card transactions from different cardholders
+  - Only 492 of them (0.172%) are fraudulent — extremely imbalanced dataset
+  - For privacy reasons, the actual transaction details (merchant, location, etc.)
+    CANNOT be shared publicly
+  - So the bank used PCA (Principal Component Analysis) to transform the original
+    features into anonymous numerical components called V1, V2, V3, ... V28
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 3. WHAT ARE PCA COMPONENTS (V1–V28)?
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+PCA = Principal Component Analysis
+
+  What is PCA?
+  ─────────────
+  PCA is a mathematical technique that takes many correlated variables and
+  compresses them into fewer uncorrelated variables called "principal components"
+  while retaining most of the information.
+
+  Think of it like this:
+    Original data had features like:
+      - Merchant category (grocery, gas station, online, etc.)
+      - Transaction location (city, country)
+      - Cardholder's spending history
+      - Transaction frequency in last 1 hour, 24 hours, 7 days
+      - Whether the card was present or not
+      - Time since last transaction
+      - ... possibly 30+ raw features
+
+  All of these were COMPRESSED into 28 mathematical components (V1–V28).
+
+  WHY was PCA used?
+  ──────────────────
+  1. PRIVACY: The bank cannot share real customer data. PCA hides the original
+     meaning — you can't reverse-engineer V1 back to know the merchant name.
+
+  2. DIMENSIONALITY REDUCTION: Instead of 30+ raw features, we get 28 compact
+     components that still capture 99%+ of the pattern information.
+
+  3. NOISE REMOVAL: PCA automatically discards low-variance noise.
+
+  4. MODEL PERFORMANCE: ML models often perform better on PCA-transformed data
+     because the components are uncorrelated with each other.
+
+  What does each V feature represent?
+  ────────────────────────────────────
+  Nobody outside the bank knows exactly what V1–V28 represent. They are
+  anonymous on purpose. However, based on research and model feature importances,
+  the most influential ones tend to be:
+
+    V1  — high importance, likely related to transaction amount patterns or card
+           usage frequency in comparison to cardholder's normal behavior
+
+    V2  — high importance, possibly related to online vs. in-person transaction
+           behavior anomalies
+
+    V3  — captures temporal anomalies (time gaps between transactions)
+
+    V4  — possibly related to merchant category deviation
+
+    V5–V10 — medium importance, capture various spending behavior deviations
+
+    V11–V17 — lower importance but still capture geographic or device patterns
+
+    V18–V28 — lower importance components, mostly noise after V17
+
+    The key principle: larger absolute values (further from 0) = more unusual
+    behavior = higher fraud risk.
+
+  The "Time" Field (not a component — it's raw):
+  ───────────────────────────────────────────────
+  - Time = seconds elapsed since the first transaction in the dataset
+  - It's NOT the clock time of day — it's a relative counter
+  - In the dataset, Time ranges from 0 to 172,792 seconds (~48 hours)
+  - The ML model uses Time to detect patterns like: "many transactions in a
+    short time = possible card testing attack"
+  - In our form, you can enter it as a number (leave 0 if unsure)
+
+  The "Amount" Field (raw — not transformed):
+  ────────────────────────────────────────────
+  - The actual transaction amount in the original currency
+  - Very small amounts (₹0.01–₹1.00) can indicate "card testing" attacks
+  - Very large amounts can indicate direct fraud
+  - Normal amounts (₹10–₹500) are typical of legitimate purchases
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 4. THE ML SERVICE (ml-service/app.py) — THE ORIGINAL PREDICTION ENGINE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Location: ml-service/app.py
+Status:   EXISTS in project but currently DISCONNECTED from live system
+
+  WHAT MODEL WAS USED?
+  ─────────────────────
+  Random Forest Classifier (from scikit-learn)
+
+  WHAT IS A RANDOM FOREST?
+  ─────────────────────────
+  A Random Forest is an ensemble ML algorithm that builds many decision trees
+  (hence "forest") and combines their results (hence "random" = uses random
+  subsets of data/features for variety).
+
+  How it works step by step:
+    1. Training data (284,807 transactions, 492 fraud + 284,315 legit) is fed in
+    2. The algorithm creates, say, 100 decision trees
+    3. Each tree learns different patterns (because each sees a random subset)
+    4. For a new transaction, all 100 trees vote: "fraud" or "not fraud"
+    5. The final answer is the majority vote
+    6. The fraud probability = (number of trees that voted "fraud") / 100
+
+  WHY RANDOM FOREST?
+  ───────────────────
+  1. HANDLES IMBALANCED DATA WELL: Only 0.17% of transactions are fraud.
+     Random Forest, when combined with techniques like SMOTE or class weighting,
+     handles this imbalance effectively.
+
+  2. HIGH ACCURACY: Achieves 99%+ accuracy on this dataset in most implementations.
+
+  3. FEATURE IMPORTANCE: The model tells you which V features mattered most for
+     each prediction — great for explainability.
+
+  4. NO FEATURE SCALING NEEDED (mostly): Though a StandardScaler is still used
+     here for Amount and Time to normalize them.
+
+  5. RESISTANT TO OVERFITTING: Because it averages many trees, it generalizes
+     better than a single decision tree.
+
+  6. FAST INFERENCE: Once trained, a single prediction takes milliseconds.
+
+  THE MODEL FILE (model.pkl):
+  ────────────────────────────
+  The trained model is saved as model.pkl using Python's joblib library.
+  It contains 3 things bundled together:
+    - model        → the trained Random Forest Classifier
+    - scaler       → StandardScaler fitted on Amount and Time
+    - feature_names → list of input column names in the correct order
+
+  HOW THE ML SERVICE WORKS (app.py):
+  ────────────────────────────────────
+  The Flask app exposes these API endpoints:
+
+    POST /predict          → accepts a CSV file, runs batch predictions on all rows
+    POST /predict-single   → accepts a single JSON transaction, returns fraud/legit
+    POST /explain          → returns feature contributions for a given prediction
+    POST /temporal-analysis → analyzes the time-of-day risk of a transaction
+
+  Prediction flow (predict-single):
+    1. Receives JSON: { V1: ..., V2: ..., ..., V28: ..., Time: ..., Amount: ... }
+    2. Converts to pandas DataFrame
+    3. Applies StandardScaler to normalize the values
+    4. Runs model.predict_proba() → returns [prob_legit, prob_fraud]
+    5. If prob_fraud >= 0.01 threshold → classified as Fraud
+    6. Returns { prediction, probability, is_fraud, explanation }
+
+  Feature Contribution Logic:
+    For each feature Vi, the contribution score is calculated as:
+      contribution_score = |scaled_value| × feature_importance
+    This tells you: "V14 had high importance AND an unusual value = it matters."
+
+  Temporal Analysis Logic (bonus layer):
+    Beyond the ML model itself, the Flask service also checks:
+    - Late night (12AM–5AM) → +35% risk score
+    - Early morning (5AM–7AM) → +15% risk
+    - Late evening (10PM–12AM) → +20% risk
+    - Amount > ₹2000 → +25% risk
+    - Micro-transaction < ₹1 → +20% risk (card testing indicator)
+    - High amount + unusual hour combo → +20% extra risk
+
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 5. THE CURRENT PREDICTION FLOW (AI-POWERED)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Since the ML service was replaced, here is what happens when you click "Predict":
+
+  Step 1 → Frontend (Dashboard.jsx) collects form values:
+            transactionDateTime, Amount, Time, V1...V28
+
+  Step 2 → POST request sent to Node.js backend:
+            POST http://localhost:4000/api/predict/single
+            Header: Authorization: Bearer <JWT token>
+
+  Step 3 → Backend (predictController.js) builds a detailed prompt for the AI:
+            It includes: Amount, Transaction Time, and all V1–V28 values
+
+  Step 4 → Backend sends the prompt to NVIDIA NIM API:
+            Model: meta/llama-3.1-8b-instruct (LLaMA 3.1 8B)
+            URL: https://integrate.api.nvidia.com/v1/chat/completions
+
+  Step 5 → The AI responds with a structured JSON:
+            {
+              "fraudProbability": 72,          ← 0 to 100
+              "prediction": "Fraudulent",
+              "summary": "...",
+              "detailed_analysis": "...",
+              "risk_factors": [ ... ],
+              "recommendation": "Block and investigate"
+            }
+
+  Step 6 → Backend saves the full prediction to MongoDB
+            (linked to the logged-in user's ID)
+
+  Step 7 → If isFraud = true, email alert is sent to the user's registered email
+
+  Step 8 → Response sent back to frontend, displayed in the results panel
+
+  Step 9 → User can visit /history to see all past predictions
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 6. WHAT HAPPENS IF YOU ENTER RANDOM VALUES FOR V1–V28?
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+This is an important question, especially since these V features are abstract.
+
+  SCENARIO A: All V features left at 0 (default)
+  ────────────────────────────────────────────────
+  What it means: "This transaction has perfectly normal PCA feature values —
+  no deviation from average behavior."
+
+  Effect on Old ML Model (Flask):
+    → All 28 scaled values = 0 → no feature contributions → prediction is almost
+      always "Legitimate" unless Amount or Time alone triggers it
+
+  Effect on New AI Model (LLM):
+    → The AI sees "all zero, no PCA data provided"
+    → It relies purely on Amount and Time to decide
+    → Low amounts + normal time → LOW fraud probability (~5–15%)
+    → High amounts or unusual time → MEDIUM probability (~30–50%)
+
+  SCENARIO B: Random large values like V1=15, V3=-8, V14=12
+  ──────────────────────────────────────────────────────────
+  What it means: "This transaction has extremely unusual PCA components —
+  far from what normal transactions look like."
+
+  In the real dataset, fraudulent transactions tend to have:
+    - V4, V11 → positive (unusual high)
+    - V3, V10, V12, V14 → strongly negative (unusual low)
+    Standard fraud patterns have values typically in range -5 to +5.
+    Values outside -10 to +10 are extremely anomalous.
+
+  Effect on Old ML Model:
+    → The scaler transforms the raw values
+    → High |scaled values| × high feature importance = high contribution scores
+    → Features like V14, V10, V12 with large deviations trigger fraud prediction
+    → You would likely get "Fraudulent" with 70–95% probability
+
+  Effect on New AI Model (LLM):
+    → The AI receives a textual list: "V14: -12.0000, V3: -8.0000, ..."
+    → It understands that large deviations in multiple features are suspicious
+    → It will also factor in Amount and Time
+    → You will get a higher fraudProbability, plus risk factors mentioning
+       "anomalous PCA feature values"
+
+  SCENARIO C: Random small values like V1=0.3, V5=-0.7
+  ──────────────────────────────────────────────────────
+  What it means: "Slightly unusual but within plausible range."
+
+  Effect: The AI will likely classify as Legitimate or Low-Medium risk.
+  The old ML model would give ~10–30% fraud probability.
+
+  SUMMARY — What random values cause:
+  ─────────────────────────────────────
+  ┌──────────────────────────┬──────────────────────────────────────────────┐
+  │ Input Pattern            │ Likely Result                                │
+  ├──────────────────────────┼──────────────────────────────────────────────┤
+  │ All zeros                │ Legitimate (AI depends on Amount + Time)     │
+  │ Values in range -3 to 3  │ Low–Medium risk (borderline normal)          │
+  │ Some values > 5 or < -5  │ Medium–High fraud probability                │
+  │ Many values > 10 or <-10 │ Very High fraud probability (unusual data)   │
+  │ V14 = very negative      │ Strong fraud signal (historically important) │
+  │ V17 = very negative      │ Strong fraud signal                          │
+  └──────────────────────────┴──────────────────────────────────────────────┘
+
+  IMPORTANT NOTE:
+  If you are just testing the system and don't have real PCA values,
+  leave all V1–V28 fields at 0 and vary the Amount to see different results.
+  The AI model will still give meaningful fraud analysis based on Amount and Time.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 7. THE FULL TECH STACK
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  FRONTEND (frontend/)
+  ─────────────────────
+  Framework:   React 18 + Vite
+  Routing:     react-router-dom
+  HTTP:        axios
+  Animations:  framer-motion
+  Charts:      recharts
+  Alerts:      sweetalert2
+  CSV parsing: papaparse
+  Auth guard:  ProtectedRoute.jsx (checks localStorage for JWT token)
+
+  BACKEND (backend/)
+  ──────────────────
+  Runtime:     Node.js
+  Framework:   Express.js
+  Database:    MongoDB (via Mongoose ODM)
+  Auth:        JWT (jsonwebtoken) + bcrypt (password hashing)
+  HTTP Client: node-fetch (calls NVIDIA NIM)
+  Email:       Nodemailer (SMTP via Gmail or similar)
+  Dev server:  nodemon
+
+  Key files:
+    server.js                   → entry point, sets up routes + MongoDB
+    controllers/
+      authController.js         → register/login, issues JWT tokens
+      predictController.js      → calls NVIDIA NIM, saves prediction to DB
+    models/
+      User.js                   → { name, email, passwordHash }
+      Prediction.js             → full prediction schema (see below)
+    middleware/
+      auth.js                   → verifies JWT, attaches req.userId
+    services/
+      emailService.js           → sends fraud alert via Nodemailer
+    routes/
+      auth.js                   → POST /api/auth/register, /login
+      predict.js                → POST /api/predict/single (protected)
+                                   GET  /api/predict/history (protected)
+
+  PREDICTION MODEL IN MONGODB (models/Prediction.js):
+  ──────────────────────────────────────────────────────
+  {
+    userId             → which user made this prediction
+    transactionDateTime→ when was the transaction (from form input)
+    amount             → transaction amount (₹)
+    features           → { Time, Amount, V1...V28 }
+    fraudProbability   → 0–100 (from AI)
+    isFraud            → true/false
+    prediction         → "Fraudulent" or "Legitimate"
+    aiSummary          → 2–3 sentence AI summary
+    detailedAnalysis   → 4–6 sentence AI deep-dive
+    riskFactors        → array of { factor_name, description, severity, recommendation }
+    recommendation     → "Block and investigate" / "Allow" / etc.
+    createdAt          → timestamp
+  }
+
+  ML SERVICE (ml-service/) — CURRENTLY DISCONNECTED
+  ───────────────────────────────────────────────────
+  Language:    Python 3
+  Framework:   Flask
+  ML Library:  scikit-learn
+  Libraries:   pandas, numpy, joblib
+  Model:       Random Forest Classifier (trained on Kaggle dataset)
+  File:        model.pkl (joblib dump containing model + scaler + feature_names)
+
+  How to run it (if you want to re-enable it):
+    cd ml-service
+    pip install flask flask-cors scikit-learn pandas numpy joblib
+    python app.py
+    → Runs on http://localhost:5000
+
+  AI SERVICE (NVIDIA NIM)
+  ─────────────────────────
+  Provider:    NVIDIA NIM (cloud API)
+  Model:       meta/llama-3.1-8b-instruct
+  API:         https://integrate.api.nvidia.com/v1/chat/completions
+  Auth:        Bearer token via NVIDIA_NIM_API_KEY in .env
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 8. ENVIRONMENT VARIABLES (.env)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  MONGO_URI          → MongoDB connection string
+  JWT_SECRET         → Secret key to sign/verify JWT tokens
+  NVIDIA_NIM_API_KEY → API key for NVIDIA LLM (get from build.nvidia.com)
+  SMTP_HOST          → Email server host (e.g., smtp.gmail.com)
+  SMTP_PORT          → Email server port (587 for TLS, 465 for SSL)
+  SMTP_USER          → Your Gmail / SMTP email address
+  SMTP_PASS          → Your Gmail app password (not regular password)
+  ALERT_EMAIL_TO     → Fallback email if user's registered email cannot be found
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 9. HOW TO RUN THE PROJECT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Terminal 1 — Backend:
+    cd backend
+    npm install
+    npm run dev         → runs on http://localhost:4000
+
+  Terminal 2 — Frontend:
+    cd frontend
+    npm install
+    npm run dev         → runs on http://localhost:5173
+
+  Optional — ML Service (if you want the old system):
+    cd ml-service
+    pip install flask flask-cors scikit-learn pandas numpy joblib
+    python app.py       → runs on http://localhost:5000
+
+  Make sure:
+    - MongoDB is running (local or Atlas)
+    - backend/.env has all required variables filled in
+    - NVIDIA_NIM_API_KEY is valid
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 10. COMMON QUESTIONS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Q: Why are V1–V28 not labeled with real names?
+  A: The bank used PCA for privacy. The original meanings are confidential.
+     Even the dataset authors at ULB cannot disclose them publicly.
+
+  Q: Are the predictions 100% accurate?
+  A: No. The old Random Forest model had ~99% accuracy on test data.
+     The AI model (LLM) makes educated assessments based on the values
+     provided. It's a demo system — not to be used for real banking decisions.
+
+  Q: What's the difference between the old Flask system and current AI system?
+  A: Old  → deterministic, trained on real data, fast, gives exact probabilities
+     New  → language model, gives human-readable explanations, more flexible
+             but not "trained" on fraud data in the traditional ML sense.
+
+  Q: What is the fraud detection threshold?
+  A: Old ML service: 0.01 probability threshold (very sensitive — catches more fraud)
+     AI Model: returns a 0–100 score. The frontend treats >50% as "Fraudulent"
+               (controlled by the AI's own "prediction" field in its response)
+
+  Q: Will I get different results for the same input?
+  A: Old ML model → same input always gives same output (deterministic)
+     AI model → may give slightly different results each time (non-deterministic)
+                because LLMs have temperature settings
+
+  Q: What does "Time" in the form actually mean?
+  A: It represents seconds since the start of a dataset window (~48 hours).
+     In practice for manual testing, you can leave it at 0. The more meaningful
+     temporal signal comes from "Transaction Date & Time" (transactionDateTime)
+     which the AI uses to assess hour-of-day risk.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ 11. FOLDER STRUCTURE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  credit-card-fraud-detection-updated/
+  │
+  ├── frontend/                   React + Vite frontend
+  │   └── src/
+  │       ├── pages/
+  │       │   ├── Overview.jsx    Home / landing page
+  │       │   ├── Login.jsx       Login form
+  │       │   ├── Register.jsx    Registration form
+  │       │   ├── Dashboard.jsx   Main fraud detection form + results
+  │       │   └── History.jsx     User's past prediction history
+  │       ├── components/
+  │       │   ├── Navbar.jsx      Home page nav (auth-aware)
+  │       │   ├── DashboardNavbar.jsx  Dashboard nav with History link
+  │       │   └── ProtectedRoute.jsx   Guards against unauthenticated access
+  │       └── App.jsx             Router setup
+  │
+  ├── backend/                    Node.js + Express API
+  │   ├── controllers/
+  │   │   ├── authController.js   Register / Login logic
+  │   │   └── predictController.js  AI prediction + history
+  │   ├── models/
+  │   │   ├── User.js             MongoDB user schema
+  │   │   └── Prediction.js       MongoDB prediction schema
+  │   ├── middleware/
+  │   │   └── auth.js             JWT verification middleware
+  │   ├── routes/
+  │   │   ├── auth.js             /api/auth/* routes
+  │   │   └── predict.js          /api/predict/* routes
+  │   ├── services/
+  │   │   └── emailService.js     Fraud alert email sender
+  │   ├── server.js               Express entry point
+  │   └── .env                    Environment secrets
+  │
+  ├── ml-service/                 Python Flask ML API (disconnected)
+  │   ├── app.py                  Flask API with Random Forest prediction
+  │   ├── model.pkl               Trained model + scaler + feature_names
+  │   └── requirements.txt        Python dependencies
+  │
+  ├── run.txt                     How to run the project
+  └── explanation.txt             This file
+
+

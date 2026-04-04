@@ -1,0 +1,18 @@
+# Credit Card Fraud Detection - Execution Commands
+
+Follow these steps in three separate terminal windows:
+
+## 1. Start ML Service (Flask)
+cd ml-service
+python app.py
+
+## 2. Start Backend API (Node.js)
+cd backend
+npm start
+
+## 3. Start Frontend (Vite/React)
+cd frontend
+npm run dev
+
+---
+Note: Make sure to configure your NVIDIA_NIM_API_KEY in backend/.env before running.

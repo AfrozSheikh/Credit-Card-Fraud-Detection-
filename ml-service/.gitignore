@@ -1,0 +1,7 @@
+# ---------------------------
+# Node.js + Express Backend
+# ---------------------------
+
+# Node modules
+node_modules/
+creditcard.csv
