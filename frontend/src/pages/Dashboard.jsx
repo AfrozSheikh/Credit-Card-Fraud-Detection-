@@ -24,6 +24,11 @@ export default function Dashboard() {
   const [pcaLoading, setPcaLoading] = useState(false);
   const [pcaSampleInfo, setPcaSampleInfo] = useState(null);
 
+  // ── Transaction Limit ──
+  const [transactionLimit, setTransactionLimit] = useState(null); // current saved limit
+  const [limitInput, setLimitInput] = useState("");               // input field value
+  const [limitSaving, setLimitSaving] = useState(false);
+
   // Default transactionDateTime to current local datetime-local string
   const nowLocal = () => {
     const d = new Date();
@@ -47,11 +52,77 @@ export default function Dashboard() {
       const storedUser = JSON.parse(localStorage.getItem("user"));
       if (storedUser?.name) setUserName(storedUser.name);
     } catch { setUserName("User"); }
+
+    // Fetch current transaction limit
+    const token = localStorage.getItem("token");
+    if (token) {
+      axios.get("http://localhost:4000/api/user/settings", {
+        headers: { Authorization: `Bearer ${token}` }
+      }).then(res => {
+        setTransactionLimit(res.data.transactionLimit ?? null);
+        setLimitInput(res.data.transactionLimit !== null && res.data.transactionLimit !== undefined ? String(res.data.transactionLimit) : "");
+      }).catch(() => {});
+    }
   }, []);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  // ── Save transaction limit ──
+  const handleSaveLimit = async () => {
+    const val = parseFloat(limitInput);
+    if (!limitInput.trim() || isNaN(val) || val < 10000) {
+      Swal.fire({
+        icon: "warning",
+        title: "Invalid Limit",
+        text: "Minimum transaction limit is ₹10,000.",
+        background: "#0f172a",
+        color: "#e0e0e0",
+        confirmButtonColor: "#14b8a6",
+      });
+      return;
+    }
+    if (val > 5000000) {
+      Swal.fire({
+        icon: "warning",
+        title: "Invalid Limit",
+        text: "Maximum transaction limit is ₹50,00,000.",
+        background: "#0f172a",
+        color: "#e0e0e0",
+        confirmButtonColor: "#14b8a6",
+      });
+      return;
+    }
+    setLimitSaving(true);
+    const token = localStorage.getItem("token");
+    try {
+      const res = await axios.put("http://localhost:4000/api/user/settings",
+        { transactionLimit: val },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setTransactionLimit(res.data.transactionLimit ?? null);
+      Swal.fire({
+        icon: "success",
+        title: "Limit Updated",
+        text: res.data.message,
+        background: "#0f172a",
+        color: "#e0e0e0",
+        confirmButtonColor: "#14b8a6",
+      });
+    } catch (err) {
+      Swal.fire({
+        icon: "error",
+        title: "Failed to Save",
+        text: err.response?.data?.error || "Could not save limit.",
+        background: "#0f172a",
+        color: "#e0e0e0",
+        confirmButtonColor: "#14b8a6",
+      });
+    } finally {
+      setLimitSaving(false);
+    }
   };
 
   const handleSinglePredict = async (e) => {
@@ -62,6 +133,19 @@ export default function Dashboard() {
         icon: "warning",
         title: "Invalid Input",
         text: "Both Time and Amount must be at least 1.",
+        background: "#0f172a",
+        color: "#e0e0e0",
+        confirmButtonColor: "#14b8a6",
+      });
+      return;
+    }
+
+    // ── Client-side limit check ──
+    if (transactionLimit !== null && parseFloat(formData.Amount) > transactionLimit) {
+      Swal.fire({
+        icon: "error",
+        title: "⛔ Transaction Blocked",
+        html: `<p>Amount <strong>₹${parseFloat(formData.Amount).toFixed(2)}</strong> exceeds your set limit of <strong>₹${parseFloat(transactionLimit).toFixed(2)}</strong>.</p><p style="margin-top:8px;font-size:13px;color:#9ca3af;">Go to <strong>⚙️ Settings</strong> to update your limit.</p>`,
         background: "#0f172a",
         color: "#e0e0e0",
         confirmButtonColor: "#14b8a6",
@@ -104,7 +188,7 @@ export default function Dashboard() {
         html: `
           <p><strong>Prediction:</strong> ${result.prediction}</p>
           <p><strong>Fraud Probability:</strong> ${parseFloat(result.fraudProbability).toFixed(1)}%</p>
-          ${result.isFraud ? '<p style="font-size:12px;color:#f87171;margin-top:8px;">🚨 Fraud alert sent!</p>' : ''}
+          <p style="font-size:12px;color:#6ee7b7;margin-top:8px;">📧 Transaction alert email sent!</p>
         `,
         confirmButtonColor: "#14b8a6",
         background: "#0f172a",
@@ -231,15 +315,15 @@ export default function Dashboard() {
 
         <motion.div initial={{ opacity: 0, y: 40 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.2 }}
           className="bg-white/5 border border-white/10 p-8 rounded-2xl shadow-lg">
-          <div className="flex justify-center gap-4 mb-6">
+          <div className="flex justify-center gap-4 mb-6 flex-wrap">
             <button onClick={() => setActiveTab("form")}
               className={`px-6 py-2 rounded-lg font-medium transition-all ${activeTab === "form" ? "bg-gradient-to-r from-teal-500 to-cyan-500 text-white" : "bg-white/10 text-gray-400 hover:bg-white/20"}`}>
               📝 Manual Entry
             </button>
-            {/* <button onClick={() => setActiveTab("csv")}
-              className={`px-6 py-2 rounded-lg font-medium transition-all ${activeTab === "csv" ? "bg-gradient-to-r from-teal-500 to-cyan-500 text-white" : "bg-white/10 text-gray-400 hover:bg-white/20"}`}>
-              📂 CSV Upload
-            </button> */}
+            <button onClick={() => setActiveTab("settings")}
+              className={`px-6 py-2 rounded-lg font-medium transition-all ${activeTab === "settings" ? "bg-gradient-to-r from-violet-500 to-purple-500 text-white" : "bg-white/10 text-gray-400 hover:bg-white/20"}`}>
+              ⚙️ Settings
+            </button>
           </div>
 
           {activeTab === "form" && (
@@ -377,7 +461,7 @@ export default function Dashboard() {
                           transition={{ delay: 0.3, duration: 0.8, ease: "easeOut" }}
                           className={`h-full rounded-full ${singleResult.fraudProbability >= 70 ? "bg-gradient-to-r from-red-500 to-red-400" : singleResult.fraudProbability >= 40 ? "bg-gradient-to-r from-orange-500 to-orange-400" : "bg-gradient-to-r from-green-500 to-green-400"}`} />
                       </div>
-                      {singleResult.isFraud && singleResult.alert_status && (
+                      {singleResult.alert_status && (
                         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }}
                           className="mt-3 inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-teal-500/20 border border-teal-500/40">
                           <span className="relative flex h-2.5 w-2.5">
@@ -385,7 +469,7 @@ export default function Dashboard() {
                             <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-teal-500"></span>
                           </span>
                           <span className="text-teal-400 text-sm font-medium">
-                            📧 {singleResult.alert_status.sent ? `Alert sent to ${singleResult.alert_status.to}` : "Fraud alert logged (configure SMTP for email)"}
+                            📧 {singleResult.alert_status.sent ? `Alert sent to ${singleResult.alert_status.to}` : "Transaction alert logged (configure SMTP for email)"}
                           </span>
                         </motion.div>
                       )}
@@ -500,6 +584,72 @@ export default function Dashboard() {
               {loading && <p className="mt-4 text-gray-400 animate-pulse">🔍 Analyzing... Please wait.</p>}
             </div>
           )}
+
+          {/* ═══ SETTINGS TAB ═══ */}
+          {activeTab === "settings" && (
+            <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}
+              className="max-w-lg mx-auto space-y-6">
+
+              <h2 className="text-xl font-semibold text-violet-400 text-center">⚙️ Account Settings</h2>
+
+              {/* Transaction Limit Card */}
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-6 shadow-lg">
+                <div className="flex items-center gap-3 mb-4">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center text-xl">💳</div>
+                  <div>
+                    <h3 className="text-base font-semibold text-gray-100">Transaction Amount Limit</h3>
+                    <p className="text-xs text-gray-400 mt-0.5">Transactions above this amount will be blocked</p>
+                  </div>
+                </div>
+
+                {/* Current limit badge */}
+                <div className="mb-4 p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between">
+                  <span className="text-sm text-gray-400">Current Limit</span>
+                  {transactionLimit !== null ? (
+                    <span className="px-3 py-1 rounded-full bg-orange-500/20 text-orange-300 border border-orange-500/30 text-sm font-semibold">
+                      ₹{parseFloat(transactionLimit).toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className="px-3 py-1 rounded-full bg-green-500/10 text-green-400 border border-green-500/20 text-sm">
+                      No limit set
+                    </span>
+                  )}
+                </div>
+
+                {/* Input */}
+                <div className="flex gap-3">
+                  <div className="relative flex-1">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-semibold">₹</span>
+                    <input
+                      type="number"
+                      min="10000"
+                      max="5000000"
+                      step="1000"
+                      value={limitInput}
+                      onChange={e => setLimitInput(e.target.value)}
+                      placeholder="Min ₹10,000 — Max ₹50,00,000"
+                      className="w-full pl-7 pr-4 py-2.5 bg-slate-800 border border-gray-600 rounded-lg text-white focus:outline-none focus:border-violet-400 transition-colors"
+                    />
+                  </div>
+                  <button
+                    onClick={handleSaveLimit}
+                    disabled={limitSaving}
+                    className="px-5 py-2.5 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 disabled:opacity-50 text-white rounded-lg font-medium transition-all text-sm"
+                  >
+                    {limitSaving ? "Saving..." : "Update Limit"}
+                  </button>
+                </div>
+
+
+
+                <p className="mt-4 text-xs text-gray-500 leading-relaxed">
+                  💡 Your transaction limit is <strong className="text-orange-400">compulsory</strong>. Any transaction exceeding this amount will be <strong className="text-orange-400">automatically blocked</strong>. The limit is also used by the AI to assess risk — amounts close to or above your limit at night are flagged as higher risk.
+                </p>
+              </div>
+
+            </motion.div>
+          )}
+
         </motion.div>
 
         {predictions.length > 0 && (

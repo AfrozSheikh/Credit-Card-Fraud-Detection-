@@ -49,7 +49,7 @@ Give exactly 3-5 risk factors. Be specific and analytical, not generic.`;
 
         for (let attempt = 1; attempt <= maxRetries; attempt++) {
             try {
-                console.log(`🤖 NVIDIA NIM attempt ${attempt}/${maxRetries}...`);
+                // console.log(`🤖 NVIDIA NIM attempt ${attempt}/${maxRetries}...`);
 
                 const response = await fetch(NIM_URL, {
                     method: 'POST',
@@ -69,18 +69,18 @@ Give exactly 3-5 risk factors. Be specific and analytical, not generic.`;
 
                 if (response.status === 429) {
                     const waitTime = Math.pow(2, attempt) * 1000;
-                    console.warn(`⏳ Rate limited (429). Retrying in ${waitTime / 1000}s...`);
+                    // console.warn(`⏳ Rate limited (429). Retrying in ${waitTime / 1000}s...`);
                     if (attempt < maxRetries) {
                         await new Promise(r => setTimeout(r, waitTime));
                         continue;
                     }
-                    console.error('❌ NVIDIA NIM rate limit exceeded after all retries');
+                    // console.error('❌ NVIDIA NIM rate limit exceeded after all retries');
                     return res.status(429).json({ error: 'Rate limit exceeded' });
                 }
 
                 if (!response.ok) {
                     const errData = await response.json().catch(() => ({}));
-                    console.error('NVIDIA NIM API error:', response.status, errData?.error?.message || '');
+                    // console.error('NVIDIA NIM API error:', response.status, errData?.error?.message || '');
                     return res.status(response.status).json({ error: errData?.error?.message || 'NIM API error' });
                 }
 
@@ -94,11 +94,11 @@ Give exactly 3-5 risk factors. Be specific and analytical, not generic.`;
                 }
 
                 const parsed = JSON.parse(text);
-                console.log('✅ NVIDIA NIM explanation received');
+                // console.log('✅ NVIDIA NIM explanation received');
                 return res.json(parsed);
 
             } catch (err) {
-                console.error(`NVIDIA NIM attempt ${attempt} failed:`, err.message);
+                // console.error(`NVIDIA NIM attempt ${attempt} failed:`, err.message);
                 if (attempt === maxRetries) {
                     return res.status(500).json({ error: 'Failed to get AI explanation after retries' });
                 }
@@ -109,7 +109,7 @@ Give exactly 3-5 risk factors. Be specific and analytical, not generic.`;
         return res.status(500).json({ error: 'Unexpected error' });
 
     } catch (err) {
-        console.error('🔥 AI Explain error:', err);
+        // console.error('🔥 AI Explain error:', err);
         return res.status(500).json({ error: err.message });
     }
 });
